@@ -34,6 +34,7 @@ La app publicada (`../index.html`) es un solo HTML armado desde estas fuentes.
   - `t55`: v13.32 — botón KILL (para el tema, suelta todo y corta las colas)
   - `t56`: v13.32 — sin BORRAR; ↶ deshacer (2 pasos) y ↷ rehacer
   - `t57`: v13.32 — CHOP = canal 1 con hasta 3 samples (selector + ASIGNAR) · PADS = canal 2 · sin DEMO/RESAMP/2 CANALES
+  - `t58`: v13.33 — DJ/scratch: al soltar el plato, el sample y las notas largas siguen desde donde se soltó (disco congelado)
   - `t42`: v13.15 — carpeta del TELÉFONO en la app instalada (File System Access, probado con OPFS) y versión en el menú
   - `t41`: v13.14 — sesiones en una carpeta de Drive (Drive simulado): GUARDAR, ÚLTIMAS 5, autoguardado _AS_, tomas a TOMAS
   - `t40`: v13.13 — movimiento sobre la tecla grabado en el secuenciador, GATE de SYN
@@ -42,9 +43,9 @@ La app publicada (`../index.html`) es un solo HTML armado desde estas fuentes.
 ## Publicar una versión
 ```bash
 cd src
-python3 build.py 13.32          # arma el HTML
-for t in t37 t38 t1q t39 t40 t41 t42 t43 t44 t45 t46 t47 t48 t49 t50 t51 t52 t53 t54 t55 t56 t57; do V=13.32 node tests/$t.js; done   # pruebas (necesitan playwright + /usr/bin/google-chrome)
-python3 mkpwa.py 13.32          # actualiza ../index.html y ../sw.js
+python3 build.py 13.33          # arma el HTML
+for t in t37 t38 t1q t39 t40 t41 t42 t43 t44 t45 t46 t47 t48 t49 t50 t51 t52 t53 t54 t55 t56 t57 t58; do V=13.33 node tests/$t.js; done   # pruebas (necesitan playwright + /usr/bin/google-chrome)
+python3 mkpwa.py 13.33          # actualiza ../index.html y ../sw.js
 cd .. && git add -A && git commit -m "v13.11: …" && git push
 ```
 GitHub Pages publica en 1–2 minutos. La app instalada se actualiza la próxima vez que se abre con internet.

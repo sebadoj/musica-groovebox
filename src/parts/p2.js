@@ -1,7 +1,7 @@
 <script>
 'use strict';
 /* =====================================================================
-   MUSICA GROOVEBOX — versión celular v13.32 (20261125)
+   MUSICA GROOVEBOX — versión celular v13.33 (20261212)
    Un solo archivo, sin librerías, Web Audio.
    16/32 pasos · 2 synths · VINTAGE (órgano, piano eléctrico, analógico, clavinet, cuerdas) · acordes (4 presets + GATE) · 8 drums · SAMPLER (chop en 4 teclas)
    · mixer 6 canales + master (pan, 3 envíos, medidores) · buses FX (delay/reverb/mod/master)
@@ -261,7 +261,7 @@ function updateRoutes(){
 }
 function restartAudio(){
   try{if(window.liveStop)liveStop(true);}catch(e){}
-  const was=S.playing;if(S.playing)stop();if(CAP)capStop();sirHolds.clear();sirV=null;LIVE.clear();SMPL.vc.fill(null);SMPL.vp.fill(null);bus.length=0;CHS.reset();CHO.reset();SCR.node=null;SCR._ld=false;SCR.held=SCR.landing=SCR.paused=SCR.commit=false;
+  const was=S.playing;if(S.playing)stop();if(CAP)capStop();sirHolds.clear();sirV=null;LIVE.clear();SMPL.vc.fill(null);SMPL.vp.fill(null);bus.length=0;CHS.reset();CHO.reset();SCR.node=null;SCR._ld=false;SCR.held=SCR.landing=SCR.paused=SCR.commit=false;FZ.on=[];FZ.rs=[];FZ.fr=false;
   clearTimeout(RVT.t);clearTimeout(MDT.t);clearTimeout(SDT.t);clearTimeout(dstOffT);clearTimeout(repOffT);RV.v=false;MD.v=false;SD.v=false;RVT.t=MDT.t=SDT.t=null;clearTimeout(PRVT.t);PRV.v=false;PRVT.t=null;padRev=false;padDly=false;lastDrive=-1;lastSd=-1;repOnFlag=false;
   const old=ctx;ctx=null;try{old&&old.close();}catch(e){}
   initAudio();if(was)play();
@@ -635,7 +635,7 @@ function smpSet(data,rate,name,slot){
   if(!SMPL._rs&&typeof queueSave==='function')queueSave();   // y también qué chops usan cada sample
   return true;
 }
-function chopPlay(i,t,vel,dur,bk){
+function chopPlay(i,t,vel,dur,bk,off){
   const b=bk===undefined?curB():bk,VX=sVox(b),P=smpSrc(i,b);if(!ctx||!P)return null;const C=sBank(b)[i],N=P.buf.duration;if(!C)return null;
   if(VX[i]){try{VX[i].stop(t);}catch(e){}}
   const R=smpReg(C,b);let s=R[0]*N,e=R[1]*N;if(C.rev){const ss=N-e;e=N-s;s=ss;}
@@ -645,6 +645,7 @@ function chopPlay(i,t,vel,dur,bk){
   if(C.sync==='pitch'||C.sync==='tempo'){const T=smpQ(C,L)*60/S.bpm/sp;
     if(C.sync==='pitch')rate=L/T;
     else{const pr=Math.pow(2,C.pitch/12),st=smpStretch(C,buf,s,e,T*pr);if(st){buf=st;s=0;e=st.duration;rate=pr;}else rate=L/T;}}
+  off=off>0?off:0;const po=off?(C.mode==='loop'?(off*rate)%(e-s):off*rate):0;if(C.mode!=='loop'&&po>=e-s-.005)return null;   // retomar a mitad del sample (después de frenar el disco)
   const src=ctx.createBufferSource(),g=G(0),f=ctx.createBiquadFilter();
   src.buffer=buf;src.playbackRate.value=rate;
   if(C.filt<.47){f.type='lowpass';f.frequency.value=200*Math.pow(90,C.filt/.47);}
@@ -653,17 +654,17 @@ function chopPlay(i,t,vel,dur,bk){
   src.connect(f);let last=f;
   if(C.crush>.02){const w=ctx.createWaveShaper();w.curve=crushCurve(Math.round(16-C.crush*13));f.connect(w);last=w;}
   last.connect(g);g.connect(bus[smpOut(i,b)].inp);
-  const len=(e-s)/rate,pk=vel*C.gain;
+  const len=(e-s-po)/rate,pk=vel*C.gain;
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(pk,t+.003);
   let end=null;
-  if(C.mode==='loop'){src.loop=true;src.loopStart=s;src.loopEnd=e;src.start(t,s);}
-  else{src.start(t,s,e-s);end=t+len;}
+  if(C.mode==='loop'){src.loop=true;src.loopStart=s;src.loopEnd=e;src.start(t,s+po);}
+  else{src.start(t,s+po,e-s-po);end=t+len;}
   let done=false;
   const v={stop(tt){if(done)return;done=true;tt=Math.max(tt===undefined?0:tt,ctx.currentTime);g.gain.cancelScheduledValues(tt);g.gain.setTargetAtTime(0,tt,.012);try{src.stop(tt+.1);}catch(x){}if(VX[i]===v)VX[i]=null;}};
   if(C.mode==='one'&&dur){ /* secuenciador: one-shot completo */ }
   if(C.mode==='one'){g.gain.setValueAtTime(pk,Math.max(t+.004,end-.01));g.gain.linearRampToValueAtTime(0,end);src.onended=()=>{done=true;if(VX[i]===v)VX[i]=null;};}
   else if(dur){v.stop(t+dur);}
-  VX[i]=v;return v;
+  VX[i]=v;fzAdd({k:'smp',i,b,t,vel,dur,o:off,e:C.mode==='loop'?(dur?t+dur:Infinity):end,v});return v;
 }
 /* ---- SYNC del sampler ----
    Q = cuántos tiempos dura la región. Se detecta al prender SYNC (el más cercano al BPM actual, en potencias de 2) y se ajusta con − / +.
@@ -813,11 +814,15 @@ function trig(r,s,t){
   if(!pat[r][s])return;const R=ROWS[r];
   seqLit(r,s,t,R.t==='syn'?sd()*(synG[R.k][s]||1):R.t==='vin'?sd()*(vinG[R.k][s]||1):R.t==='chd'?sd()*chdGate[s]:.13);   // luz en su módulo
   if(R.t==='drum')drumPlay(r,t,1);
-  else if(R.t==='syn')xyPlay(r,s,[mkVoice(curP(R.k),mtof(scaleNote(seqN[R.k][s],BASEOCT[R.k])),t,.9,bus[1+R.k].inp,sd()*((synG[R.k][s]||1)-.1))],'syn'+R.k,t);
-  else if(R.t==='chd')xyPlay(r,s,chordPlay(chdSeq[s],false,t,bus[3].inp,sd()*chdGate[s]*.95),'chd',t);
   else if(R.t==='smp'&&sSeq(R)[s])chopPlay(sSeq(R)[s]-1,t,.9,sd()*.98,R.k?1:0);   // SMPL = CHOP · SMP 2 = PADS
-  else if(R.t==='vin')xyPlay(r,s,[vinPlay(vinN[R.k][s],false,t,sd()*(vinG[R.k][s]||1)*.97)],'vin',t);
+  else if(R.t==='syn'||R.t==='chd'||R.t==='vin'){const d=noteDur(r,s),vs=trigV(r,s,t,d,t);if(vs)fzAdd({k:'seq',r,s,t,e:t+d,vs});}
 }
+const noteDur=(r,s)=>{const R=ROWS[r];return R.t==='syn'?sd()*((synG[R.k][s]||1)-.1):R.t==='chd'?sd()*chdGate[s]*.95:sd()*(vinG[R.k][s]||1)*.97;};
+function trigV(r,s,t,d,tx){const R=ROWS[r];let vs=null,m='vin';   // tx: desde cuándo corre el movimiento XY grabado
+  if(R.t==='syn'){vs=[mkVoice(curP(R.k),mtof(scaleNote(seqN[R.k][s],BASEOCT[R.k])),t,.9,bus[1+R.k].inp,d)];m='syn'+R.k;}
+  else if(R.t==='chd'){vs=chordPlay(chdSeq[s],false,t,bus[3].inp,d);m='chd';}
+  else if(R.t==='vin')vs=[vinPlay(vinN[R.k][s],false,t,d)];
+  if(vs)xyPlay(r,s,vs,m,tx);return vs;}
 const rowOn=r=>r!==R_SMP2||S.smp2;   // SMP 2 solo existe si está prendido
 const rowAud=r=>rowOn(r)&&!RM[r]&&(!RS.some(Boolean)||RS[r]);
 let gDone=-1;   // último paso global ya programado (para no repetir el cambio de parte al retomar después de un scratch)
@@ -866,6 +871,16 @@ const SCR_SRC=`class GbScratch extends AudioWorkletProcessor{
         this.hx[q]=x;this.hy[q]=y;for(let k=kEnd;k<n;k++)out[k]=inn?inn[k]:0;}}
     return true;}}
 registerProcessor('gb-scratch',GbScratch);`;
+/* DISCO CONGELADO: al apoyar la mano, lo que ya estaba sonando (un sample largo, una nota larga) se corta en el punto de frenado
+   y queda anotado cuánto llevaba; al soltar, cuando la púa vuelve a ese punto, retoma desde ahí (el sample desde su posición, la nota con lo que le faltaba).
+   Así el tema sigue desde donde lo soltaste y no salta a la hora real. */
+const FZ={on:[],rs:[],fr:false};
+function fzAdd(x){const tn=ctx?ctx.currentTime:0;if(FZ.on.length>40)FZ.on=FZ.on.filter(z=>z.e>tn-.05);FZ.on.push(x);}
+function fzKill(v,tt){if(!v)return;try{v.stop(tt);}catch(x){}if(v.a&&v.a.gain){const g=v.a.gain;tt=Math.max(tt,ctx.currentTime);try{g.cancelScheduledValues(tt);g.setTargetAtTime(0,tt,.006);}catch(x){}}}
+function fzFreeze(Tf){for(const z of FZ.on){if(z.e<=Tf)continue;if(z.v)fzKill(z.v,Tf);if(z.vs)z.vs.forEach(v=>fzKill(v,Tf));if(z.t<Tf-1e-4)FZ.rs.push(Object.assign({},z,{el:Tf-z.t}));}FZ.on=[];}   // lo programado para después de Tf lo vuelve a tocar el secuenciador al retomar
+function fzResume(t0){const L=FZ.rs;FZ.rs=[];
+  for(const z of L){if(z.k==='smp')chopPlay(z.i,t0,z.vel,z.dur?Math.max(.02,z.dur-z.el):undefined,z.b,z.o+z.el);
+    else{const rem=z.e-z.t-z.el;if(rem>.05){const vs=trigV(z.r,z.s,t0,rem,t0-z.el);if(vs)fzAdd({k:'seq',r:z.r,s:z.s,t:t0-z.el,e:t0+rem,vs});}}}}
 const scrSkip=i=>CH[i].s==='SIREN';   // la SIRENA no se frena: va derecho a su fader y a los efectos
 const SCR={node:null,ch:[],commit:false,g0:0,tUp:0,offUp:0,err:null,held:false,landing:false,paused:false,Tf:0,off:0,last:null,st:null};
 function scrInit(){if(SCR.node||SCR._ld||!ctx||!ctx.audioWorklet){if(ctx&&!ctx.audioWorklet)SCR.err='sin AudioWorklet';return;}SCR._ld=true;
@@ -877,16 +892,18 @@ const outTap=()=>clampSh;   // lo que sale por el parlante (incluye el scratch y
 const scrQ=()=>new Promise(r=>{if(!SCR.node)return r(null);SCR._q=r;SCR.node.port.postMessage({t:'q'});});
 const scrOffNow=()=>SCR.held?Math.min(0,SCR.g0+SCR.off):SCR.landing?Math.min(0,SCR.offUp+Math.max(0,ctx.currentTime-SCR.tUp-.03)):0;   // −30 ms: lo que tarda en arrancar   // cuánto atrás del punto de frenado está la púa (s, ≤0)
 function scrDown(){if(!SCR.node||SCR.commit)return false;SCR.g0=SCR.landing?scrOffNow():0;SCR.landing=false;SCR.held=true;SCR.off=0;
+  if(!FZ.fr){FZ.fr=true;fzFreeze(ctx.currentTime);}
   if(!SCR.paused){SCR.Tf=ctx.currentTime;if(S.playing&&sched){clearInterval(sched);sched=null;SCR.paused=true;const tn=ctx.currentTime;qq=qq.filter(e=>e.t<=tn);}}
   SCR.node.port.postMessage({t:'down'});return true;}
 function scrMove(sec){if(!SCR.held||!SCR.node)return;SCR.off=sec;SCR.node.port.postMessage({t:'mv',d:sec});}
 function scrUp(){if(!SCR.held)return;SCR.offUp=Math.min(0,SCR.g0+SCR.off);SCR.tUp=ctx.currentTime;SCR.held=false;SCR.landing=true;SCR.node.port.postMessage({t:'up'});}
 function scrResume(T){SCR.commit=true;setTimeout(()=>{SCR.landing=false;SCR.commit=false;SCR.off=0;SCR.g0=0;},Math.max(0,(T-ctx.currentTime)*1000));   // la púa llega al punto de frenado en T
+  const t0=Math.max(T,ctx.currentTime+.03);if(FZ.fr){FZ.fr=false;fzResume(t0);}   // lo que estaba sonando sigue desde donde frenó, no desde la hora real
   if(!SCR.paused)return;SCR.paused=false;if(!S.playing||sched)return;
-  const Tf=SCR.Tf,t0=Math.max(T,ctx.currentTime+.03),k=SCH.findIndex(e=>e.t>=Tf-1e-4);
+  const Tf=SCR.Tf,k=SCH.findIndex(e=>e.t>=Tf-1e-4);
   if(k>=0){const e=SCH[k];stepI=e.s;gT=e.g;nextT=t0+(e.t-Tf);SCH.length=k;}else nextT=t0+Math.max(0,nextT-Tf);
   qq=qq.filter(e=>e.t<Tf);SCR.last={Tf,T,t0,s:stepI,g:gT,nt:nextT};sched=setInterval(tick,40);tick();dirty=true;}
-function scrCancel(){if(SCR.held||SCR.landing){if(SCR.held){SCR.offUp=Math.min(0,SCR.g0+SCR.off);SCR.tUp=ctx.currentTime;}SCR.held=false;SCR.landing=true;try{SCR.node.port.postMessage({t:'up'});}catch(e){}}SCR.paused=false;}
+function scrCancel(){FZ.on=[];FZ.rs=[];FZ.fr=false;if(SCR.held||SCR.landing){if(SCR.held){SCR.offUp=Math.min(0,SCR.g0+SCR.off);SCR.tUp=ctx.currentTime;}SCR.held=false;SCR.landing=true;try{SCR.node.port.postMessage({t:'up'});}catch(e){}}SCR.paused=false;}
 function updateCur(){if(!ctx)return;const tn=vNow();while(qq.length&&qq[0].t<=tn){if(S.cur!==qq[0].s)dirty=true;S.cur=qq[0].s;S.g=qq[0].g;lastStepT=qq[0].t;qq.shift();}}
 
 /* ---------------- partes (A B C D): cada parte guarda su propio patrón completo ---------------- */
